@@ -1,6 +1,6 @@
 import { site } from "@/lib/content";
 
-export default function Footer() {
+export default function Footer({ hours }: { hours: string[] }) {
   return (
     <footer className="footer">
       <div className="footer__wordmark footer__inner">
@@ -19,7 +19,7 @@ export default function Footer() {
             </div>
             <div>
               <p className="footer__label">Otevírací doba</p>
-              {site.hours.map((line) => (
+              {hours.map((line) => (
                 <span key={line} className="footer__value">{line}</span>
               ))}
             </div>
@@ -40,7 +40,7 @@ export default function Footer() {
             </div>
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/footer-logo.png" alt="KATAFE — Kavárna &amp; brunch" width={1466} height={253} />
+          <img src="/footer-logo-dark.png" alt="KATAFE — Kavárna &amp; brunch" width={1466} height={253} />
         </div>
       </div>
 
@@ -51,7 +51,7 @@ export default function Footer() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               className="footer__credit-logo-img footer__credit-logo-img--normal"
-              src="/rezit-sign1.webp"
+              src="/rezit-sign1-dark.png"
               alt=""
               width={2000}
               height={393}
@@ -59,7 +59,7 @@ export default function Footer() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               className="footer__credit-logo-img footer__credit-logo-img--hover"
-              src="/rezit-sign2.webp"
+              src="/rezit-sign2-dark.png"
               alt=""
               width={2000}
               height={393}

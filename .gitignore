@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# env soubory jsou lokální, ale vzor se do repozitáře dává
+!.env.example

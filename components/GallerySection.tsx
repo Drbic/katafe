@@ -42,6 +42,7 @@ export default function GallerySection() {
 
   return (
     <section id="galerie" className="gallery">
+      <h2 className="display display--offer gallery__title">Jak to u nás <em className="serif">vypadá?</em></h2>
       <div className="gallery__grid">
         {gallery.map((photo, i) => (
           <button

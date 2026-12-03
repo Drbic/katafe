@@ -1,11 +1,7 @@
 // PLACEHOLDER: veškerý obsah je ilustrační, dokud klient nedodá finální údaje.
 // Fotografie (`src`) zatím chybí – komponenta Photo zobrazí barevný placeholder.
 
-// PLACEHOLDER: otevírací doba je vymyšlená – potvrdit s provozovatelem.
-const HOURS = [
-  { days: "Po–Pá", time: "9:00–20:00" },
-  { days: "So–Ne", time: "8:00–22:00" },
-];
+// Otevírací doba se nastavuje v administraci (/admin) a čte se z databáze – viz lib/data/hours.ts.
 
 export const site = {
   name: "KATAFE",
@@ -20,8 +16,6 @@ export const site = {
   // údaji od provozovatele, jakmile budou k dispozici.
   phone: "+420 123 456 789",
   email: "info@katafe.cz",
-  hours: HOURS.map((h) => `${h.days} ${h.time}`), // footer: jeden řádek na položku
-  hoursHero: HOURS.map((h) => `${h.days} ${h.time}`).join(" · "), // pod hero fotkou
   // PLACEHOLDER: sociální sítě zatím neexistují / nejsou potvrzené – odkazy jsou neaktivní ("#"),
   // dokud nedostaneme skutečné profily. Nevyplňovat žádnou konkrétní URL bez potvrzení klientem.
   instagramHref: "#",
@@ -118,12 +112,9 @@ export const gallery: PhotoData[] = [
   { src: "/table-6.webp", alt: "Dlouhý stůl pro větší skupinu v kavárně" },
 ];
 
-// PLACEHOLDER: otevírací doba a délka kroku rezervací – potvrdit s provozovatelem.
+// Dny, časy a uzavírky určuje administrace; tady zůstává jen pravidlo předstihu a limit hostů.
 export const reservationConfig = {
-  open: "09:00",
-  close: "16:30", // PLACEHOLDER: zkrácená doba, aby se časy vešly bez posouvání
-  stepMinutes: 30,
-  daysAhead: 14,
+  leadMinutes: 90, // nejdřív lze rezervovat 1,5 h předem (čas na potvrzení)
   maxGuests: 8,
 };
 
@@ -132,10 +123,4 @@ export const tables: { max: number; photo: PhotoData }[] = [
   { max: 2, photo: { src: "/table-2.webp", alt: "Kulatý stolek pro dva v kavárně", position: "50% 42%" } },
   { max: 4, photo: { src: "/table-4.webp", alt: "Čtvercový stůl pro čtyři v kavárně", position: "50% 42%" } },
   { max: 8, photo: { src: "/table-6.webp", alt: "Dlouhý stůl pro větší skupinu v kavárně", position: "50% 42%" } },
-];
-
-// Rozdělení časů do částí dne. PLACEHOLDER: názvy i hranice potvrdit s provozovatelem.
-export const timeGroups = [
-  { label: "Brunch", from: "09:00", to: "12:30" },
-  { label: "Odpoledne", from: "13:00", to: "16:30" },
 ];

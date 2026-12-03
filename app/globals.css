@@ -4,7 +4,6 @@
   --color-text: #191c18;
   --color-green: #294935;
   --color-green-dark: #1d3527;
-  --color-footer: #203b2b;
   --color-muted: #65675d;
   --color-line: #cccdbf;
   --color-photo-placeholder: #d5caba;
@@ -401,6 +400,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--color-muted);
 }
+.reserve__group--last { margin-bottom: 0; }
+.reserve__note { margin-top: 10px; font-size: 12px; color: var(--color-muted); }
 .reserve__hint { font-size: 15px; color: var(--color-muted); margin-bottom: 24px; }
 .reserve__group .reserve__hint { margin: 0; }
 
@@ -420,6 +421,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .chip--round { padding: 0; }
 .chip:hover { border-color: var(--color-text); }
+/* Nedostupný termín zůstává vidět, jen zašedlý. */
+.chip:disabled { color: var(--color-muted); opacity: 0.4; cursor: not-allowed; }
+.chip:disabled:hover { border-color: var(--color-line); }
 .chip[aria-pressed="true"] { background: var(--color-green); border-color: var(--color-green); color: var(--color-bg); }
 .chip--day {
   flex: none;
@@ -456,8 +460,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn-cta:disabled:hover { background: var(--color-green); transform: none; }
 
 /* Datum a čas sdílejí jedno místo pevné výšky, takže se formulář při přepnutí nemění. */
-.reserve__slot { height: 232px; margin-bottom: 32px; }
-.reserve__slot .reserve__group { height: 100%; margin: 0; position: relative; }
+/* Výška = přirozená výška kroku „Čas“ včetně poznámky o délce rezervace (změřeno), ať pod časy nezůstává prázdné místo. */
+.reserve__slot { min-height: 220px; margin-bottom: 28px; }
+.reserve__slot .reserve__group { margin: 0; position: relative; }
+.reserve__hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .reserve__step { animation: step-in 320ms ease; transition: opacity 200ms ease, transform 200ms ease; }
 .reserve__step[data-leaving="true"] { opacity: 0; transform: translateX(-14px); }
 @keyframes step-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
@@ -482,13 +488,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Užší okna: 4 sloupce časů, vyšší pevný slot. */
 @media (max-width: 1279px) {
   .chips--grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .reserve__slot { height: 330px; }
+  .reserve__slot { min-height: 324px; }
 }
 
 /* ---------- Gallery ---------- */
-/* Sekce úmyslně nepoužívá .section – fotky mají jít přes celou šířku obrazovky,
-   bez postranních gutterů a bez mezer mezi sebou. */
-.gallery { display: block; width: 100%; }
+/* Galerie drží šířku obsahu webu (stejná jako hero fotka). Fotky na sebe těsně navazují
+   bez mezer a celý blok má zaoblené jen vnější rohy. */
+.gallery {
+  display: block;
+  width: calc(100% - 2 * var(--gutter));
+  max-width: var(--content-max);
+  margin-inline: auto;
+}
+/* „Jak to u nás vypadá?" je delší než ostatní nadpisy; o ~10 % menší písmo ho drží na jednom řádku. */
+.gallery__title { margin-bottom: 56px; font-size: clamp(70px, 9.6vw, 160px); }
 .gallery__grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -497,6 +510,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
      jasné, že se dodané fotky (jiných proporcí) trochu prořežou. */
   height: 100vh;
   height: 100dvh;
+  border-radius: var(--radius-hero);
+  overflow: hidden;
+  isolation: isolate;
 }
 .gallery__tile {
   position: relative;
@@ -573,9 +589,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---------- Footer ---------- */
 .footer {
-  background: var(--color-footer);
-  color: var(--color-bg);
-  padding-top: 64px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  padding-top: 72px;
   overflow: hidden;
 }
 .footer__top {
@@ -585,7 +601,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding-bottom: 48px;
   text-align: center;
 }
-.footer__blurb { max-width: 320px; margin-inline: auto; color: rgba(244, 241, 233, 0.72); font-size: 15px; }
+.footer__blurb { max-width: 320px; margin-inline: auto; color: var(--color-muted); font-size: 15px; }
 .footer__social { display: flex; justify-content: center; gap: 22px; margin-top: 22px; }
 .footer__social a {
   position: relative;
@@ -597,7 +613,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   content: "";
   position: absolute; left: 0; bottom: 0;
   width: 100%; height: 1px;
-  background: var(--color-bg);
+  background: var(--color-text);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 200ms ease;
@@ -606,7 +622,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .footer__label {
   font-size: 12px; font-weight: 500;
   letter-spacing: 0.08em; text-transform: uppercase;
-  color: rgba(244, 241, 233, 0.5);
+  color: var(--color-muted);
   margin-bottom: 14px;
 }
 .footer__value { display: block; font-size: 16px; line-height: 1.5; }
@@ -643,11 +659,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .footer__bottom {
   display: flex; justify-content: space-between; align-items: center; gap: 20px;
   padding-block: 22px;
-  border-top: 1px solid rgba(244, 241, 233, 0.18);
+  border-top: 1px solid var(--color-line);
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(244, 241, 233, 0.6);
+  color: var(--color-muted);
 }
 .footer__bottom a { transition: color 150ms ease; }
 .footer__credit {
@@ -679,7 +695,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .footer__credit-logo-img--hover { opacity: 0; }
 .footer__credit:hover .footer__credit-logo-img--normal, .footer__credit:focus-visible .footer__credit-logo-img--normal { opacity: 0; }
 .footer__credit:hover .footer__credit-logo-img--hover, .footer__credit:focus-visible .footer__credit-logo-img--hover { opacity: 1; }
-.footer__bottom a:hover, .footer__bottom a:focus-visible { color: var(--color-bg); }
+.footer__bottom a:hover, .footer__bottom a:focus-visible { color: var(--color-text); }
 
 /* ---------- Tablet / mobile ---------- */
 @media (max-width: 1000px) {
@@ -726,7 +742,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .reserve { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 36px; }
   .reserve__visual { min-height: 0; aspect-ratio: 4 / 3; }
   .reserve__fields { grid-template-columns: 1fr; }
-  .reserve__slot { height: 330px; }
+  .reserve__slot { min-height: 324px; }
   .days { display: flex; overflow-x: auto; scrollbar-width: none; }
   .days .chip--day { flex: none; min-width: 64px; }
   .footer__top { grid-template-columns: 1fr; gap: 36px; padding-bottom: 40px; }
@@ -743,3 +759,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .offer:hover .offer__photo .photo, .btn-cta:hover, .round-btn:hover { transform: none; }
   .gallery__tile:hover .photo, .gallery__tile:focus-visible .photo { transform: none; }
 }
+
+/* ---------- Oznámení z administrace ---------- */
+.notice { background: var(--color-green); color: var(--color-bg); text-align: center; padding: 10px var(--gutter); font-size: 14px; line-height: 1.45; }
+.notice__item + .notice__item { margin-top: 4px; }
+.notice-modal { border: 0; padding: 0; max-width: min(520px, calc(100vw - 32px)); background: var(--color-bg); color: var(--color-text); border-radius: 30px 6px 30px 6px; font-family: var(--font-ui); }
+.notice-modal::backdrop { background: rgba(25, 28, 24, 0.5); }
+.notice-modal__panel { display: grid; gap: 16px; padding: 32px 30px; justify-items: start; }
+.notice-modal__title { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.05em; line-height: 0.95; font-size: 34px; }

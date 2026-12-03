@@ -12,7 +12,7 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
   );
 }
 
-export default function HeroCarousel() {
+export default function HeroCarousel({ hours }: { hours: string }) {
   const [i, setI] = useState(0);
   const touchX = useRef<number | null>(null);
   const go = (d: number) => setI((c) => (c + d + slides.length) % slides.length);
@@ -59,7 +59,7 @@ export default function HeroCarousel() {
             <button key={n} className="dot" data-active={n === i} aria-label={`Fotografie ${n + 1}`} aria-current={n === i} onClick={() => setI(n)} />
           ))}
         </div>
-        <span>{site.hoursHero}</span>
+        <span>{hours}</span>
       </div>
     </div>
   );

@@ -1,44 +1,42 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { reservationConfig, tables, timeGroups } from "@/lib/content";
-import { submitReservation } from "@/lib/reservations";
+import { useEffect, useState } from "react";
+import { submitWebReservation } from "@/app/actions/web-booking";
+import type { PublicConfig } from "@/lib/data/hours";
+import { reservationConfig, tables } from "@/lib/content";
+import { hhmm, parseIso, pragueNow, weekdayOf } from "@/lib/time";
 import Photo from "./Photo";
 
-type Day = { iso: string; top: string; day: string; month: string };
+type Day = { iso: string; top: string; day: string; month: string; closed: boolean };
 
-const WEEKDAYS = ["Ne", "Po", "Út", "St", "Čt", "Pá", "So"];
+const WEEKDAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"];
 const MONTHS = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"];
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const toIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+// Brunch končí před polednem; odpolední časy jsou druhá skupina.
+const BRUNCH_UNTIL = 13 * 60;
 
-function buildDays(): Day[] {
-  const now = new Date();
-  return Array.from({ length: reservationConfig.daysAhead }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    return {
-      iso: toIso(d),
-      top: i === 0 ? "Dnes" : i === 1 ? "Zítra" : WEEKDAYS[d.getDay()],
-      day: String(d.getDate()),
-      month: MONTHS[d.getMonth()],
-    };
-  });
+function buildDays(config: PublicConfig): Day[] {
+  const today = pragueNow().date;
+  return config.days
+    .filter((d) => d.date >= today)
+    .map((d) => {
+      const { m, d: dayNum } = parseIso(d.date);
+      return {
+        iso: d.date,
+        top: d.date === today ? "Dnes" : WEEKDAYS[weekdayOf(d.date) - 1],
+        day: String(dayNum),
+        month: MONTHS[m - 1],
+        closed: d.closed || d.slots.length === 0,
+      };
+    });
 }
 
-function buildSlots(): string[] {
-  const { open, close, stepMinutes } = reservationConfig;
-  const out: string[] = [];
-  for (let m = toMinutes(open); m <= toMinutes(close); m += stepMinutes) {
-    out.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
-  }
-  return out;
-}
-
-export default function ReservationSection() {
+export default function ReservationSection({ config }: { config: PublicConfig }) {
   const [days, setDays] = useState<Day[]>([]);
-  const [now, setNow] = useState<Date | null>(null);
+  const [nowMin, setNowMin] = useState<number | null>(null);
+  const [today, setToday] = useState<string | null>(null);
+  const [website, setWebsite] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [guests, setGuests] = useState(2);
   const [date, setDate] = useState<string | null>(null);
   const [time, setTime] = useState<string | null>(null);
@@ -52,23 +50,39 @@ export default function ReservationSection() {
 
   // Data závisí na aktuálním čase, proto až po mountu (bez hydratačního rozdílu).
   useEffect(() => {
+    const sync = () => {
+      const n = pragueNow();
+      setToday(n.date);
+      setNowMin(n.minutes);
+    };
     const id = setTimeout(() => {
-      setDays(buildDays());
-      setNow(new Date());
+      setDays(buildDays(config));
+      sync();
     }, 0);
-    return () => clearTimeout(id);
-  }, []);
+    // Dostupnost časů se mění s během dne, proto se aktuální čas obnovuje každou minutu.
+    const tick = setInterval(sync, 60_000);
+    return () => {
+      clearTimeout(id);
+      clearInterval(tick);
+    };
+  }, [config]);
 
-  const slots = useMemo(() => {
-    const all = buildSlots();
-    if (!now || date !== toIso(now)) return all;
-    const limit = now.getHours() * 60 + now.getMinutes() + 30;
-    return all.filter((t) => toMinutes(t) > limit);
-  }, [date, now]);
+  const daySlots = config.days.find((d) => d.date === date)?.slots ?? [];
+
+  // Dnešní časy bližší než leadMinutes (a minulé) jsou nedostupné; jiné dny jsou volné celé.
+  // Uzavřené termíny (oznámení s uzavírkou) jsou nedostupné vždy a ukážeme jejich důvod.
+  const blockedReason = (min: number): string | null => daySlots.find((s) => s.min === min)?.blocked ?? null;
+  const isAvailable = (min: number) => {
+    if (blockedReason(min)) return false;
+    if (nowMin === null || date !== today) return true;
+    return min >= nowMin + reservationConfig.leadMinutes;
+  };
 
   const activeTable = tables.find((t) => guests <= t.max) ?? tables[tables.length - 1];
   const selectedDay = days.find((d) => d.iso === date);
-  const ready = Boolean(date && time && name.trim() && phone.trim() && email.trim());
+  const timeMin = time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) : null;
+  const ready = Boolean(date && timeMin !== null && isAvailable(timeMin) && name.trim() && phone.trim() && email.trim());
+  const reasons = [...new Set(daySlots.map((s) => s.blocked).filter((r): r is string => Boolean(r)))];
 
   function goTo(next: "date" | "time") {
     setLeaving(true);
@@ -82,7 +96,22 @@ export default function ReservationSection() {
     e.preventDefault();
     if (!ready || !date || !time) return;
     setStatus("sending");
-    await submitReservation({ guests, date, time, name, phone, email, note });
+    setError(null);
+    const res = await submitWebReservation({
+      guests,
+      guestsPlus: guests === reservationConfig.maxGuests,
+      date,
+      time,
+      name,
+      phone,
+      email,
+      note,
+      website,
+    });
+    if (!res.ok) {
+      setStatus("idle");
+      return setError(res.error);
+    }
     setStatus("done");
   }
 
@@ -91,6 +120,7 @@ export default function ReservationSection() {
     setDate(null);
     setTime(null);
     setNote("");
+    setError(null);
     setStep("date");
   }
 
@@ -124,6 +154,7 @@ export default function ReservationSection() {
                 Máme to, <em className="serif">{name.trim().split(" ")[0]}.</em>
               </p>
               <p className="reserve__done-text">Stůl pro {guests} · {whenLabel} · {time}</p>
+              <p className="reserve__done-text">Žádost čeká na potvrzení. Ozveme se vám na uvedený telefon.</p>
               <button type="button" className="textlink" onClick={reset}>Nová rezervace</button>
             </div>
           ) : (
@@ -150,6 +181,8 @@ export default function ReservationSection() {
                           type="button"
                           className="chip chip--day"
                           aria-pressed={date === d.iso}
+                          disabled={d.closed}
+                          title={d.closed ? "Zavřeno" : undefined}
                           onClick={() => {
                             if (date !== d.iso) setTime(null);
                             setDate(d.iso);
@@ -169,51 +202,76 @@ export default function ReservationSection() {
                     <button type="button" className="reserve__change" onClick={() => goTo("date")}>
                       {whenLabel} · změnit
                     </button>
-                    {slots.length === 0 ? (
-                      <p className="reserve__hint">Na dnes už nemáme volné časy, zkuste jiný den.</p>
-                    ) : (
-                      <div className="times">
-                        {timeGroups.map((g) => {
-                          const items = slots.filter((t) => t >= g.from && t <= g.to);
-                          if (items.length === 0) return null;
-                          return (
-                            <div key={g.label} className="times__group">
-                              <span className="times__label">{g.label}</span>
-                              <div className="chips chips--grid">
-                                {items.map((t) => (
-                                  <button key={t} type="button" className="chip" aria-pressed={time === t} onClick={() => setTime(t)}>
+                    <div className="times">
+                      {daySlots.length === 0 && <p className="reserve__note">V tento den se online rezervovat nedá, zavolejte nám prosím.</p>}
+                      {[
+                        { label: "Brunch", items: daySlots.filter((s) => s.min < BRUNCH_UNTIL) },
+                        { label: "Odpoledne", items: daySlots.filter((s) => s.min >= BRUNCH_UNTIL) },
+                      ].map((g) => {
+                        const items = g.items;
+                        if (items.length === 0) return null;
+                        return (
+                          <div key={g.label} className="times__group">
+                            <span className="times__label">{g.label}</span>
+                            <div className="chips chips--grid">
+                              {items.map((s) => {
+                                const t = hhmm(s.min);
+                                return (
+                                  <button
+                                    key={t}
+                                    type="button"
+                                    className="chip"
+                                    aria-pressed={time === t}
+                                    disabled={!isAvailable(s.min)}
+                                    title={s.blocked ? "Zavřeno: " + s.blocked : undefined}
+                                    onClick={() => setTime(t)}
+                                  >
                                     {t}
                                   </button>
-                                ))}
-                              </div>
+                                );
+                              })}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {reasons.length > 0 && <p className="reserve__note">Nedostupné časy: {reasons.join(", ")}.</p>}
+                    <p className="reserve__note">Rezervace na brunch je platná na 1 hodinu.</p>
                   </fieldset>
                 )}
               </div>
 
-              <div className="reserve__fields">
-                <label className="field">
-                  <span>Jméno a příjmení</span>
-                  <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
-                </label>
-                <label className="field">
-                  <span>Telefon</span>
-                  <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" required />
-                </label>
-                <label className="field">
-                  <span>E-mail</span>
-                  <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" required />
-                </label>
-                <label className="field">
-                  <span>Poznámka (nepovinné)</span>
-                  <input value={note} onChange={(e) => setNote(e.target.value)} />
-                </label>
-              </div>
+              <fieldset className="reserve__group reserve__group--last">
+                <legend>Kontaktní údaje</legend>
+                <div className="reserve__fields">
+                  <label className="field">
+                    <span>Jméno a příjmení</span>
+                    <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
+                  </label>
+                  <label className="field">
+                    <span>Telefon</span>
+                    <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" required />
+                  </label>
+                  <label className="field">
+                    <span>E-mail</span>
+                    <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" required />
+                  </label>
+                  <label className="field">
+                    <span>Poznámka (nepovinné)</span>
+                    <input value={note} onChange={(e) => setNote(e.target.value)} />
+                  </label>
+                </div>
+              </fieldset>
 
+              <label className="reserve__hp" aria-hidden="true">
+                Web
+                <input value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" name="website" />
+              </label>
+              {error && (
+                <p className="reserve__note" role="alert">
+                  {error}
+                </p>
+              )}
               <button type="submit" className="btn-cta btn-cta--wide" disabled={!ready || status === "sending"}>
                 {status === "sending" ? "Odesílám…" : "Odeslat rezervaci"}
               </button>
