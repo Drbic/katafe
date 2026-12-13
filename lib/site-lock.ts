@@ -7,7 +7,7 @@ const SITE_LOCKED = true;
 export const PREVIEW_COOKIE = "katafe_preview";
 
 // Otisk hesla pro náhled (heslo samotné v kódu není).
-const PREVIEW_HASH = "3a07d34308c1530c4ec1dbff5b4c852e7ac85e0ca7b7c0a0cbd08ad3c40ad1a9";
+const PREVIEW_HASH = "c8d4e20ae6bfc03b6aeebb9899a722d5548f330b330bcf0d2a82edea46a61e6a";
 
 /** Zámek platí jen na nasazeném webu, na localhostu je web otevřený. */
 export function siteLocked() {
