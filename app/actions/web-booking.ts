@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { bookableStarts, closureFor, getClosures, getExceptions, getWeeklyHours, resolveDay, PUBLIC_DAYS } from "@/lib/data/hours";
 import { countOpenByPhone, createWebReservation } from "@/lib/data/reservations";
+import { isPreviewPassword, PREVIEW_COOKIE, siteLocked } from "@/lib/site-lock";
 import { addDays, hhmm, isIsoDate, parseHM, pragueNow } from "@/lib/time";
 
 export type WebBookingInput = {
@@ -28,6 +30,11 @@ const MAX_OPEN_PER_PHONE = 3;
 export async function submitWebReservation(input: WebBookingInput): Promise<WebBookingResult> {
   // Roboty nechceme informovat, že selhaly – tváříme se, že se vše povedlo.
   if (input.website && input.website.trim()) return { ok: true };
+
+  // Pojistka k proxy: se zamčeným webem se rezervace nepřijímají ani mimo formulář.
+  if (siteLocked() && !isPreviewPassword((await cookies()).get(PREVIEW_COOKIE)?.value)) {
+    return { ok: false, error: "Online rezervace zatím nejsou spuštěné." };
+  }
 
   const name = String(input.name ?? "").trim();
   const phone = String(input.phone ?? "").trim();

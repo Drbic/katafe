@@ -1,0 +1,14 @@
+.soon { min-height: 100svh; display: flex; flex-direction: column; align-items: center; padding: 40px var(--gutter) 28px; text-align: center; }
+.soon__main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.soon__logo { width: min(440px, 76vw); height: auto; }
+.soon__title { margin: 48px 0 0; font-size: clamp(26px, 4vw, 40px); line-height: 1.2; font-weight: 700; color: var(--color-green); }
+.soon__text { margin: 14px 0 0; color: var(--color-muted); font-size: 18px; }
+.soon__lock { font-size: 14px; color: var(--color-muted); }
+.soon__lock summary { cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
+.soon__lock summary::-webkit-details-marker { display: none; }
+.soon__form { display: flex; gap: 8px; margin-top: 14px; }
+.soon__form input, .soon__form button { font: inherit; font-size: 16px; padding: 10px 14px; border-radius: var(--radius-small); border: 1.5px solid var(--color-green); }
+.soon__form input { width: 190px; background: transparent; color: var(--color-text); }
+.soon__form button { background: transparent; color: var(--color-green); font-weight: 600; cursor: pointer; }
+.soon__form button:hover { background: var(--color-green); color: var(--color-bg); }
+.soon__error { margin: 10px 0 0; color: #9b2c1f; }
