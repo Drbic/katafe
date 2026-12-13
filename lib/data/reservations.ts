@@ -518,16 +518,56 @@ export async function approveReservation(
   });
 }
 
-export async function rejectReservation(id: string, reason: string, actor: Actor): Promise<OpResult<{ reservation: ReservationDTO }>> {
-  const text = reason.trim();
-  if (!text) return { ok: false, error: "Vyberte nebo napište důvod zamítnutí." };
-  if (text.length > 500) return { ok: false, error: "Důvod je příliš dlouhý." };
+/** Text e-mailu o zamítnutí: oslovení, zpráva od obsluhy a shrnutí rezervace. */
+function rejectionEmail(r: ReservationDTO, message: string): { subject: string; body: string } {
+  const persons = `${r.partySize} ${r.partySize === 1 ? "osobu" : r.partySize <= 4 ? "osoby" : "osob"}`;
+  return {
+    subject: "Vaše rezervace v KATAFE",
+    body: [
+      `Dobrý den, ${r.guestName},`,
+      "",
+      `bohužel nemůžeme potvrdit vaši rezervaci na ${czDate(r.date)} v ${hhmm(r.startMin)} pro ${persons}.`,
+      "",
+      message,
+      "",
+      "Děkujeme za pochopení a těšíme se na vás jindy.",
+      "KATAFE",
+    ].join("\n"),
+  };
+}
+
+/**
+ * Zamítnutí žádosti. S e-mailem se zpráva hostovi uloží do fronty email_outbox (odesílání se napojí později);
+ * bez e-mailu (host byl kontaktován jinak, např. telefonicky) je zpráva nepovinná.
+ */
+export async function rejectReservation(
+  id: string,
+  message: string,
+  actor: Actor,
+  sendEmail = false,
+): Promise<OpResult<{ reservation: ReservationDTO }>> {
+  const text = message.trim();
+  if (sendEmail && text.length < 3) return { ok: false, error: "Napište hostovi krátkou zprávu, odešle se mu e-mailem." };
+  if (text.length > 1000) return { ok: false, error: "Zpráva je příliš dlouhá (max 1000 znaků)." };
   return run(async (c) => {
     const before = await loadTx(c, id, true);
     assertTransition(before.status, "rejected");
-    await c.query("update reservations set status='rejected', reject_reason=$2, updated_at=now() where id=$1", [id, text]);
+    if (sendEmail && !before.email) fail("Host nemá e-mail. Zamítněte bez e-mailu a kontaktujte ho telefonicky.");
+    await c.query("update reservations set status='rejected', reject_reason=$2, updated_at=now() where id=$1", [id, text || null]);
     const after = await loadTx(c, id);
-    await logEvent(c, after, "rejected", actor, diffReservations(before, after), text);
+    if (sendEmail) {
+      const mail = rejectionEmail(after, text);
+      await c.query(
+        "insert into email_outbox (reservation_id, kind, to_email, subject, body) values ($1, 'reservation_rejected', $2, $3, $4)",
+        [id, after.email, mail.subject, mail.body],
+      );
+    }
+    const note = sendEmail
+      ? `E-mail hostovi (čeká na odeslání): ${text}`
+      : text
+        ? `${text} (bez e-mailu)`
+        : "Zamítnuto bez e-mailu (host kontaktován jinak)";
+    await logEvent(c, after, "rejected", actor, diffReservations(before, after), note);
     return { reservation: after };
   });
 }

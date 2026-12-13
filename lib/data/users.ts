@@ -17,7 +17,7 @@ type UserRow = {
   locked_until: Date | null;
 };
 
-export type LoginResult = { ok: true; userId: string } | { ok: false; error: string };
+export type LoginResult = { ok: true; userId: string; role: Role } | { ok: false; error: string };
 
 export async function verifyLogin(usernameRaw: string, password: string): Promise<LoginResult> {
   const username = usernameRaw.trim().toLowerCase();
@@ -43,7 +43,7 @@ export async function verifyLogin(usernameRaw: string, password: string): Promis
     return { ok: false, error: generic };
   }
   await query("update app_users set failed_attempts = 0, locked_until = null where id = $1", [user.id]);
-  return { ok: true, userId: user.id };
+  return { ok: true, userId: user.id, role: user.role };
 }
 
 export type UserDTO = {

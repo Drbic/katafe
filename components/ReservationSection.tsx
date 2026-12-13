@@ -5,15 +5,27 @@ import { submitWebReservation } from "@/app/actions/web-booking";
 import type { PublicConfig } from "@/lib/data/hours";
 import { reservationConfig, tables } from "@/lib/content";
 import { hhmm, parseIso, pragueNow, weekdayOf } from "@/lib/time";
+import DatePopover from "./DatePopover";
 import Photo from "./Photo";
 
-type Day = { iso: string; top: string; day: string; month: string; closed: boolean };
+type Day = { iso: string; top: string; day: string; month: string; closed: boolean; reason: string | null };
 
+/** Kolik nejbližších dnů se nabízí rovnou jako tlačítka; další termíny jsou v kalendáři. */
+const QUICK_DAYS = 14;
 const WEEKDAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"];
 const MONTHS = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"];
 
-// Brunch končí před polednem; odpolední časy jsou druhá skupina.
+// Brunch (začátek do 13:00) je pevně na hodinu; odpolední a večerní časy jsou druhá skupina.
 const BRUNCH_UNTIL = 13 * 60;
+// Kolik času si host může u odpoledních a večerních rezervací vybrat.
+// "Více" rezervuje stůl na 5 hodin (nejdéle do zavírací doby); nabízí se jen, když je otevřeno déle než 3 hodiny.
+const STAY_MORE = 300;
+const STAY_OPTIONS = [
+  { min: 60, label: "1 hodina" },
+  { min: 120, label: "2 hodiny" },
+  { min: 180, label: "3 hodiny" },
+  { min: STAY_MORE, label: "Více" },
+];
 
 function buildDays(config: PublicConfig): Day[] {
   const today = pragueNow().date;
@@ -27,6 +39,8 @@ function buildDays(config: PublicConfig): Day[] {
         day: String(dayNum),
         month: MONTHS[m - 1],
         closed: d.closed || d.slots.length === 0,
+        // důvod zavření (mimořádné uzavření, svátek) – hostovi se ukáže v rezervačním formuláři
+        reason: d.closed ? d.note : null,
       };
     });
 }
@@ -40,6 +54,7 @@ export default function ReservationSection({ config }: { config: PublicConfig })
   const [guests, setGuests] = useState(2);
   const [date, setDate] = useState<string | null>(null);
   const [time, setTime] = useState<string | null>(null);
+  const [stay, setStay] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -81,7 +96,15 @@ export default function ReservationSection({ config }: { config: PublicConfig })
   const activeTable = tables.find((t) => guests <= t.max) ?? tables[tables.length - 1];
   const selectedDay = days.find((d) => d.iso === date);
   const timeMin = time ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) : null;
-  const ready = Boolean(date && timeMin !== null && isAvailable(timeMin) && name.trim() && phone.trim() && email.trim());
+  const isBrunch = timeMin !== null && timeMin < BRUNCH_UNTIL;
+  // Nabízí se jen délky, které se vejdou do zavírací doby.
+  const maxEnd = daySlots.find((s) => s.min === timeMin)?.maxEnd ?? null;
+  const stayOptions =
+    timeMin === null || isBrunch
+      ? []
+      : STAY_OPTIONS.filter((o) => maxEnd === null || (o.min === STAY_MORE ? timeMin + 180 < maxEnd : timeMin + o.min <= maxEnd));
+  const stayOk = isBrunch || (stay !== null && stayOptions.some((o) => o.min === stay));
+  const ready = Boolean(date && timeMin !== null && isAvailable(timeMin) && stayOk && name.trim() && phone.trim() && email.trim());
   const reasons = [...new Set(daySlots.map((s) => s.blocked).filter((r): r is string => Boolean(r)))];
 
   function goTo(next: "date" | "time") {
@@ -106,6 +129,7 @@ export default function ReservationSection({ config }: { config: PublicConfig })
       phone,
       email,
       note,
+      stayMin: isBrunch ? undefined : (stay ?? undefined),
       website,
     });
     if (!res.ok) {
@@ -119,6 +143,7 @@ export default function ReservationSection({ config }: { config: PublicConfig })
     setStatus("idle");
     setDate(null);
     setTime(null);
+    setStay(null);
     setNote("");
     setError(null);
     setStep("date");
@@ -153,7 +178,9 @@ export default function ReservationSection({ config }: { config: PublicConfig })
               <p className="reserve__done-title">
                 Máme to, <em className="serif">{name.trim().split(" ")[0]}.</em>
               </p>
-              <p className="reserve__done-text">Stůl pro {guests} · {whenLabel} · {time}</p>
+              <p className="reserve__done-text">
+                Stůl pro {guests} · {whenLabel} · {time} · {isBrunch ? "1 hodina" : stay === STAY_MORE ? "déle než 3 hodiny" : STAY_OPTIONS.find((o) => o.min === stay)?.label}
+              </p>
               <p className="reserve__done-text">Žádost čeká na potvrzení. Ozveme se vám na uvedený telefon.</p>
               <button type="button" className="textlink" onClick={reset}>Nová rezervace</button>
             </div>
@@ -175,16 +202,19 @@ export default function ReservationSection({ config }: { config: PublicConfig })
                   <fieldset className="reserve__group reserve__step" data-leaving={leaving}>
                     <legend>Datum</legend>
                     <div className="days">
-                      {days.map((d) => (
+                      {days.slice(0, QUICK_DAYS).map((d) => (
                         <button
                           key={d.iso}
                           type="button"
                           className="chip chip--day"
                           aria-pressed={date === d.iso}
                           disabled={d.closed}
-                          title={d.closed ? "Zavřeno" : undefined}
+                          title={d.closed ? (d.reason ? `Zavřeno: ${d.reason}` : "Zavřeno") : undefined}
                           onClick={() => {
-                            if (date !== d.iso) setTime(null);
+                            if (date !== d.iso) {
+                              setTime(null);
+                              setStay(null);
+                            }
                             setDate(d.iso);
                             goTo("time");
                           }}
@@ -194,6 +224,32 @@ export default function ReservationSection({ config }: { config: PublicConfig })
                           <span className="chip__top">{d.month}</span>
                         </button>
                       ))}
+                    </div>
+                    <div className="reserve__datemeta">
+                      <p className="reserve__note">
+                        {days.slice(0, QUICK_DAYS).some((d) => d.closed && d.reason) &&
+                          `Zavřeno: ${days
+                            .slice(0, QUICK_DAYS)
+                            .filter((d) => d.closed && d.reason)
+                            .map((d) => `${d.day}. ${d.month} – ${d.reason}`)
+                            .join(" · ")}`}
+                      </p>
+                      {days.length > QUICK_DAYS && (
+                        <DatePopover
+                          days={days}
+                          value={date}
+                          onPick={(iso) => {
+                            if (date !== iso) {
+                              setTime(null);
+                              setStay(null);
+                            }
+                            setDate(iso);
+                            goTo("time");
+                          }}
+                        >
+                          Rezervace na víc než {QUICK_DAYS} dní dopředu
+                        </DatePopover>
+                      )}
                     </div>
                   </fieldset>
                 ) : (
@@ -224,7 +280,12 @@ export default function ReservationSection({ config }: { config: PublicConfig })
                                     aria-pressed={time === t}
                                     disabled={!isAvailable(s.min)}
                                     title={s.blocked ? "Zavřeno: " + s.blocked : undefined}
-                                    onClick={() => setTime(t)}
+                                    onClick={() => {
+                                      setTime(t);
+                                      // délku volí host znovu, nová nemusí stihnout zavírací dobu
+                                      if (s.min < BRUNCH_UNTIL) setStay(null);
+                                      else if (stay !== null && (stay === STAY_MORE ? s.min + 180 >= s.maxEnd : s.min + stay > s.maxEnd)) setStay(null);
+                                    }}
                                   >
                                     {t}
                                   </button>
@@ -240,6 +301,19 @@ export default function ReservationSection({ config }: { config: PublicConfig })
                   </fieldset>
                 )}
               </div>
+
+              {timeMin !== null && !isBrunch && stayOptions.length > 0 && (
+                <fieldset className="reserve__group">
+                  <legend>Jak dlouho se zdržíte?</legend>
+                  <div className="chips">
+                    {stayOptions.map((o) => (
+                      <button key={o.min} type="button" className="chip" aria-pressed={stay === o.min} onClick={() => setStay(o.min)}>
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
 
               <fieldset className="reserve__group reserve__group--last">
                 <legend>Kontaktní údaje</legend>

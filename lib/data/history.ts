@@ -50,7 +50,8 @@ type Row = {
 
 /** Karty rezervací s časovou osou událostí; nejnověji změněná nahoře. */
 export async function getHistory(f: HistoryFilter = {}): Promise<HistoryCard[]> {
-  const where: string[] = [];
+  // Usazování hostů se už nepoužívá; staré události „Host usazen“ se v historii neukazují.
+  const where: string[] = ["e.event_type <> 'seated'"];
   const params: unknown[] = [];
   const p = (v: unknown) => {
     params.push(v);
@@ -78,6 +79,7 @@ export async function getHistory(f: HistoryFilter = {}): Promise<HistoryCard[]> 
      select e.id, e.reservation_id, e.event_type, e.source, e.actor_name, e.summary, e.changes, e.note, e.created_at,
             exists (select 1 from reservations r where r.id = e.reservation_id) as exists
        from reservation_events e join hit h on h.reservation_id = e.reservation_id
+      where e.event_type <> 'seated'
       order by h.last_at desc, e.created_at asc, e.id asc`,
     params,
   );

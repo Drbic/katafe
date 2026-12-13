@@ -3,28 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { AuthError, actionUser } from "@/lib/auth/dal";
 import { saveFloor, type FloorZone } from "@/lib/data/floor";
-import {
-  saveException,
-  saveWeeklyHours,
-  deleteException,
-  type HoursException,
-  type WeeklyDay,
-} from "@/lib/data/hours";
+import { closeDays, deleteExceptionsByIds, saveSimpleHours, setHolidayClosed, type HoursGroup } from "@/lib/data/hours";
 import {
   deleteAnnouncement,
   saveAnnouncement,
   setAnnouncementActive,
   type AnnouncementInput,
 } from "@/lib/data/announcements";
-import {
-  activeAdminCount,
-  createUser,
-  resetPassword,
-  setUserActive,
-  setUserRole,
-  type CreateUserInput,
-} from "@/lib/data/users";
-import type { Role } from "@/lib/auth/session";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -53,17 +38,28 @@ export async function saveFloorAction(zones: FloorZone[]): Promise<Result> {
 }
 
 // ---------- otevírací doba ----------
-export async function saveHoursAction(days: WeeklyDay[]): Promise<Result> {
-  return adminOnly(() => saveWeeklyHours(days), refreshSite);
+export async function saveHoursAction(input: { weekdays: HoursGroup; weekend: HoursGroup }): Promise<Result> {
+  return adminOnly(() => saveSimpleHours(input), refreshSite);
 }
-export async function saveExceptionAction(input: Omit<HoursException, "id">): Promise<Result> {
-  return adminOnly(() => saveException(input), refreshSite);
+
+/** Mimořádné uzavření; vrací, kolik rezervací na ty dny už je (ty se nezrušují, řeší se v Provozu). */
+export async function closeDaysAction(dates: string[], reason: string): Promise<{ ok: true; existing: number } | { ok: false; error: string }> {
+  let existing = 0;
+  const res = await adminOnly(async () => {
+    const r = await closeDays(dates, reason);
+    if (r.ok) existing = r.existing;
+    return r.ok ? { ok: true } : r;
+  }, refreshSite);
+  return res.ok ? { ok: true, existing } : res;
 }
-export async function deleteExceptionAction(id: string): Promise<Result> {
+export async function removeClosuresAction(ids: string[]): Promise<Result> {
   return adminOnly(async () => {
-    await deleteException(id);
+    await deleteExceptionsByIds(ids);
     return { ok: true };
   }, refreshSite);
+}
+export async function setHolidayAction(date: string, name: string, closed: boolean): Promise<Result> {
+  return adminOnly(() => setHolidayClosed(date, name, closed), refreshSite);
 }
 
 // ---------- oznámení ----------
@@ -83,26 +79,3 @@ export async function deleteAnnouncementAction(id: string): Promise<Result> {
   }, refreshSite);
 }
 
-// ---------- uživatelé ----------
-const usersChanged = () => revalidatePath("/admin/uzivatele");
-
-export async function createUserAction(input: CreateUserInput): Promise<Result> {
-  return adminOnly(() => createUser(input), usersChanged);
-}
-export async function setUserActiveAction(id: string, active: boolean): Promise<Result> {
-  return adminOnly(async (me) => {
-    if (id === me && !active) return { ok: false, error: "Sami sebe deaktivovat nelze." };
-    return setUserActive(id, active);
-  }, usersChanged);
-}
-export async function setUserRoleAction(id: string, role: Role): Promise<Result> {
-  return adminOnly(async (me) => {
-    if (id === me && role !== "admin" && (await activeAdminCount(me)) === 0) {
-      return { ok: false, error: "Jste jediný správce, roli si odebrat nemůžete." };
-    }
-    return setUserRole(id, role);
-  }, usersChanged);
-}
-export async function resetPasswordAction(id: string, password: string): Promise<Result> {
-  return adminOnly(() => resetPassword(id, password), usersChanged);
-}

@@ -2,22 +2,17 @@
 
 import { revalidatePath } from "next/cache";
 import { AuthError, actionUser } from "@/lib/auth/dal";
-import { getFloor, type FloorZone } from "@/lib/data/floor";
 import { getExceptions, getWeeklyHours, resolveDay } from "@/lib/data/hours";
 import {
   approveReservation,
   changeStatus,
   createReservation,
-  deleteReservation,
   getDateMarks,
-  getOccupancy,
   getReservation,
-  reassignTables,
   rejectReservation,
   searchReservations,
   updateReservation,
   type Actor,
-  type OccupancyEntry,
 } from "@/lib/data/reservations";
 import { isIsoDate } from "@/lib/time";
 import type { ReservationDTO, ReservationInput, Status } from "@/lib/reservation-types";
@@ -29,7 +24,10 @@ async function guard<T>(fn: (actor: Actor) => Promise<Ok<T> | Fail>, role?: "adm
   try {
     const user = await actionUser(role);
     const result = await fn({ id: user.id, name: user.displayName, source: "admin" });
-    if (result.ok) revalidatePath("/admin", "layout");
+    if (result.ok) {
+      revalidatePath("/admin", "layout");
+      revalidatePath("/provoz", "layout");
+    }
     return result;
   } catch (err) {
     if (err instanceof AuthError) return { ok: false, error: err.message };
@@ -68,38 +66,16 @@ export async function approveAction(id: string, sel: Selection, durationMin?: nu
   });
 }
 
-export async function rejectAction(id: string, reason: string) {
-  return guard<{ reservation: ReservationDTO }>((actor) => rejectReservation(id, reason, actor));
+/** Zamítnutí žádosti; se sendEmail se zpráva uloží k odeslání hostovi e-mailem. */
+export async function rejectAction(id: string, message: string, sendEmail = false) {
+  return guard<{ reservation: ReservationDTO }>((actor) => rejectReservation(id, message, actor, sendEmail));
 }
 
 export async function statusAction(id: string, to: Status) {
   return guard<{ reservation: ReservationDTO }>((actor) => changeStatus(id, to, actor));
 }
 
-export async function reassignAction(id: string, sel: Selection) {
-  return guard<object>((actor) => reassignTables(id, sel, actor));
-}
-
-export async function deleteReservationAction(id: string) {
-  return guard<object>((actor) => deleteReservation(id, actor), "admin");
-}
-
 // ---------- čtení pro dialogy ----------
-export type PickerData = { zones: FloorZone[]; occupancy: OccupancyEntry[] };
-
-export async function pickerDataAction(date: string, excludeId?: string): Promise<Ok<PickerData> | Fail> {
-  try {
-    await actionUser();
-    if (!isIsoDate(date)) return { ok: false, error: "Neplatné datum." };
-    const [zones, occupancy] = await Promise.all([getFloor(), getOccupancy(date, excludeId)]);
-    return { ok: true, zones, occupancy };
-  } catch (err) {
-    if (err instanceof AuthError) return { ok: false, error: err.message };
-    console.error("[pickerData]", err);
-    return { ok: false, error: "Plán stolů se nepodařilo načíst." };
-  }
-}
-
 export async function searchAction(q: string): Promise<Ok<{ results: ReservationDTO[] }> | Fail> {
   try {
     await actionUser();

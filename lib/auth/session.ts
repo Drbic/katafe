@@ -33,7 +33,7 @@ export async function createSession(userId: string): Promise<void> {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
-    path: "/admin",
+    path: "/",
     maxAge: SESSION_DAYS * 24 * 60 * 60,
   });
 }
@@ -76,6 +76,8 @@ export async function destroySession(): Promise<void> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) await query("delete from app_sessions where token_hash = $1", [sha256(token)]);
+  store.delete({ name: SESSION_COOKIE, path: "/" });
+  // starší přihlášení měla cookie jen pro /admin
   store.delete({ name: SESSION_COOKIE, path: "/admin" });
 }
 

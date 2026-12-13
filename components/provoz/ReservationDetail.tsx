@@ -2,13 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { rejectAction, statusAction } from "@/app/actions/reservations";
+import { statusAction } from "@/app/actions/reservations";
 import ReservationForm from "@/components/admin/ReservationForm";
 import { ConfirmDialog, Modal, StatusBadge, formatDateCz } from "@/components/admin/ui";
 import { durationLabel, staffNoteWithoutMarker, timeRange, type ReservationDTO } from "@/lib/reservation-types";
+import RejectDialog from "./RejectDialog";
 import { personsLabel } from "./util";
 
-const REASONS = ["Kapacita vyčerpána", "Soukromá akce", "Mimo otevírací dobu"];
 
 const ico = {
   width: 20,
@@ -47,8 +47,6 @@ export default function ReservationDetail({ r, defaultDate, onClose, onPlace }: 
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reason, setReason] = useState(REASONS[0]);
-  const [custom, setCustom] = useState("");
 
   const closeDialog = () => {
     setDialog(null);
@@ -218,49 +216,17 @@ export default function ReservationDetail({ r, defaultDate, onClose, onPlace }: 
         onConfirm={() => run(() => statusAction(r.id, "cancelled"))}
       />
 
-      <Modal
-        open={dialog === "reject"}
-        onClose={closeDialog}
-        title={`Zamítnout – ${r.guestName}`}
-        size="sm"
-        busy={busy}
-        footer={
-          <>
-            <button className="btn btn--ghost btn--lg" onClick={closeDialog} disabled={busy}>
-              Zpět
-            </button>
-            <button
-              className="btn btn--danger btn--lg"
-              disabled={busy}
-              onClick={() => {
-                const text = reason === "__custom" ? custom.trim() : reason;
-                if (!text) return setError("Napište důvod zamítnutí.");
-                void run(() => rejectAction(r.id, text));
-              }}
-            >
-              {busy ? "Chvíli strpení…" : "Zamítnout rezervaci"}
-            </button>
-          </>
-        }
-      >
-        <fieldset className="stack radio-list">
-          <legend className="muted">Důvod zamítnutí (uloží se do historie)</legend>
-          {[...REASONS, "__custom"].map((v) => (
-            <label key={v} className="radio">
-              <input type="radio" name={`rd-reason-${r.id}`} checked={reason === v} onChange={() => setReason(v)} />
-              <span>{v === "__custom" ? "Vlastní důvod" : v}</span>
-            </label>
-          ))}
-          {reason === "__custom" && (
-            <textarea rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={500} placeholder="Napište důvod" autoFocus />
-          )}
-          {error && dialog === "reject" && (
-            <p className="alert alert--error" role="alert">
-              {error}
-            </p>
-          )}
-        </fieldset>
-      </Modal>
+      {dialog === "reject" && (
+        <RejectDialog
+          r={r}
+          onClose={closeDialog}
+          onDone={() => {
+            setDialog(null);
+            router.refresh();
+            onClose();
+          }}
+        />
+      )}
     </>
   );
 }

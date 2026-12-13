@@ -1,4 +1,5 @@
 import "server-only";
+import { announcementImageUrl } from "@/lib/announcement-image";
 import { query, tx } from "@/lib/db/pool";
 import {
   WEEKDAYS_SHORT,
@@ -30,6 +31,8 @@ export type HoursException = {
   openMin: number | null;
   closeMin: number | null;
   note: string | null;
+  /** "manual" = mimořádné uzavření, "holiday" = přepínač u státního svátku. */
+  kind: "manual" | "holiday";
 };
 
 export type Block = { from: number; to: number };
@@ -44,9 +47,10 @@ export type DayInfo = {
 };
 
 export type Closure = { date: string; from: number; to: number; reason: string };
-export type PublicSlot = { min: number; blocked: string | null };
+/** maxEnd = kdy v ten den (v daném bloku otevírací doby) zavíráme – delší pobyt nabídnout nejde. */
+export type PublicSlot = { min: number; blocked: string | null; maxEnd: number };
 export type PublicDay = { date: string; closed: boolean; note: string | null; slots: PublicSlot[] };
-export type PublicAnnouncement = { id: string; title: string; body: string | null; displayType: "banner" | "modal"; validTo: string };
+export type PublicAnnouncement = { id: string; title: string; body: string | null; validTo: string; imageUrl: string | null };
 
 export type PublicConfig = {
   /** false = databáze není dostupná, web běží na záložních hodnotách a rezervace nejdou odeslat. */
@@ -103,12 +107,12 @@ export async function getWeeklyHours(): Promise<WeeklyDay[]> {
 
 export async function getExceptions(from?: string, to?: string): Promise<HoursException[]> {
   const rows = await query<{
-    id: string; ex_date: string; closed: boolean; open_min: number | null; close_min: number | null; note: string | null;
+    id: string; ex_date: string; closed: boolean; open_min: number | null; close_min: number | null; note: string | null; kind: "manual" | "holiday";
   }>(
     "select * from hours_exceptions where ($1::date is null or ex_date >= $1) and ($2::date is null or ex_date <= $2) order by ex_date",
     [from ?? null, to ?? null],
   );
-  return rows.map((r) => ({ id: r.id, date: r.ex_date, closed: r.closed, openMin: r.open_min, closeMin: r.close_min, note: r.note }));
+  return rows.map((r) => ({ id: r.id, date: r.ex_date, closed: r.closed, openMin: r.open_min, closeMin: r.close_min, note: r.note, kind: r.kind }));
 }
 
 // ---------- výpočet dne ----------
@@ -152,6 +156,12 @@ export function bookableStarts(day: DayInfo): number[] {
   return out;
 }
 
+/** Konec bloku otevírací doby, ve kterém rezervace začíná (nebo null, když v tu dobu zavřeno). */
+export function blockEndFor(day: DayInfo, start: number): number | null {
+  const b = day.blocks.find((x) => start >= x.from && start < x.to);
+  return b ? b.to : null;
+}
+
 export function closureFor(closures: Closure[], date: string, start: number): string | null {
   const hit = closures.find((c) => c.date === date && start < c.to && start + MIN_STAY > c.from);
   return hit ? hit.reason : null;
@@ -182,9 +192,11 @@ function closuresFromAnnouncements(rows: AnnouncementRow[], dates: string[]): Cl
   return out;
 }
 
-export async function getActiveAnnouncementRows(at: Date = new Date()): Promise<AnnouncementRow[]> {
-  return query<AnnouncementRow>(
-    "select id, title, body, valid_from, valid_to, display_type, blocks_reservations from announcements where active and valid_from <= $1 and valid_to > $1 order by valid_from",
+export async function getActiveAnnouncementRows(at: Date = new Date()): Promise<(AnnouncementRow & { image_at: Date | null })[]> {
+  return query<AnnouncementRow & { image_at: Date | null }>(
+    `select a.id, a.title, a.body, a.valid_from, a.valid_to, a.display_type, a.blocks_reservations, i.updated_at as image_at
+       from announcements a left join announcement_images i on i.announcement_id = a.id
+      where a.active and a.valid_from <= $1 and a.valid_to > $1 order by a.valid_from desc`,
     [at],
   );
 }
@@ -244,7 +256,8 @@ export function openingHoursSpec(weekly: WeeklyDay[]) {
 }
 
 // ---------- veřejná konfigurace pro web ----------
-export const PUBLIC_DAYS = 14;
+/** Kolik dní dopředu se dá rezervovat online (3 měsíce). */
+export const PUBLIC_DAYS = 90;
 
 function buildConfig(weekly: WeeklyDay[], exceptions: HoursException[], closures: Closure[], announcements: PublicAnnouncement[], ok: boolean): PublicConfig {
   const today = pragueNow().date;
@@ -256,7 +269,7 @@ function buildConfig(weekly: WeeklyDay[], exceptions: HoursException[], closures
       date,
       closed: info.closed,
       note: info.note,
-      slots: bookableStarts(info).map((min) => ({ min, blocked: closureFor(closures, date, min) })),
+      slots: bookableStarts(info).map((min) => ({ min, blocked: closureFor(closures, date, min), maxEnd: blockEndFor(info, min) ?? min + MIN_STAY })),
     });
   }
   const lines = formatHoursLines(weekly);
@@ -278,8 +291,8 @@ export async function getPublicConfig(): Promise<PublicConfig> {
       id: a.id,
       title: a.title,
       body: a.body,
-      displayType: a.display_type,
       validTo: new Date(a.valid_to).toISOString(),
+      imageUrl: a.image_at ? announcementImageUrl(a.id, a.image_at) : null,
     }));
     return buildConfig(weekly, exceptions, closures, announcements, true);
   } catch (err) {
@@ -356,4 +369,70 @@ export async function saveException(input: Omit<HoursException, "id">): Promise<
 
 export async function deleteException(id: string): Promise<void> {
   await query("delete from hours_exceptions where id = $1", [id]);
+}
+
+// ---------- jednoduchá správa: Po–Pá, So–Ne, mimořádná uzavření, svátky ----------
+export type HoursGroup = { open: boolean; openMin: number; closeMin: number };
+
+/** Otevírací doba po skupinách dnů: Po–Pá a So–Ne. Druhý blok, poznámky ani zvláštní okno pro online rezervace se nepoužívají. */
+export async function saveSimpleHours(input: { weekdays: HoursGroup; weekend: HoursGroup }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const days: WeeklyDay[] = [1, 2, 3, 4, 5, 6, 7].map((weekday) => {
+    const g = weekday <= 5 ? input.weekdays : input.weekend;
+    return {
+      weekday,
+      closed: !g.open,
+      openMin: g.open ? g.openMin : null,
+      closeMin: g.open ? g.closeMin : null,
+      open2Min: null,
+      close2Min: null,
+      note: null,
+      webFromMin: null,
+      webToMin: null,
+    };
+  });
+  return saveWeeklyHours(days);
+}
+
+/** Mimořádné uzavření vybraných dní (s důvodem). Vrací, kolik aktivních rezervací na ty dny už je. */
+export async function closeDays(dates: string[], reason: string): Promise<{ ok: true; existing: number } | { ok: false; error: string }> {
+  const text = reason.trim();
+  if (!text) return { ok: false, error: "Vyberte nebo napište důvod uzavření." };
+  if (text.length > 120) return { ok: false, error: "Důvod je příliš dlouhý (max 120 znaků)." };
+  const unique = [...new Set(dates)];
+  if (unique.length === 0) return { ok: false, error: "Vyberte alespoň jeden den." };
+  if (unique.length > 120 || unique.some((d) => !isIsoDate(d))) return { ok: false, error: "Neplatné dny." };
+  const today = pragueNow().date;
+  if (unique.some((d) => d < today)) return { ok: false, error: "Zavřít jde jen dnešek a dny v budoucnosti." };
+  await query(
+    `insert into hours_exceptions (ex_date, closed, open_min, close_min, note, kind)
+     select d, true, null, null, $2, 'manual' from unnest($1::date[]) d
+     on conflict (ex_date) do update set closed = true, open_min = null, close_min = null, note = excluded.note, kind = 'manual'`,
+    [unique, text],
+  );
+  const res = await query<{ n: number }>(
+    "select count(*)::int as n from reservations where res_date = any($1::date[]) and status in ('pending', 'confirmed')",
+    [unique],
+  );
+  return { ok: true, existing: res[0]?.n ?? 0 };
+}
+
+export async function deleteExceptionsByIds(ids: string[]): Promise<void> {
+  const valid = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (valid.length) await query("delete from hours_exceptions where id = any($1::uuid[])", [valid]);
+}
+
+/** Státní svátek: zavřeno = výjimka na ten den, otevřeno = platí běžná otevírací doba (výjimka se smaže). */
+export async function setHolidayClosed(date: string, name: string, closed: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isIsoDate(date)) return { ok: false, error: "Neplatné datum." };
+  if (closed) {
+    // ruční uzavření na stejný den má přednost, svátek ho nepřepíše
+    await query(
+      `insert into hours_exceptions (ex_date, closed, note, kind) values ($1, true, $2, 'holiday')
+       on conflict (ex_date) do nothing`,
+      [date, name.slice(0, 120)],
+    );
+  } else {
+    await query("delete from hours_exceptions where ex_date = $1 and kind = 'holiday'", [date]);
+  }
+  return { ok: true };
 }

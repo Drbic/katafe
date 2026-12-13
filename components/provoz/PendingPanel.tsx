@@ -2,12 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { rejectAction } from "@/app/actions/reservations";
-import { Modal, formatDateCz } from "@/components/admin/ui";
+import { formatDateCz } from "@/components/admin/ui";
 import { timeRange, type ReservationDTO } from "@/lib/reservation-types";
+import RejectDialog from "./RejectDialog";
 import { personsLabel } from "./util";
 
-const REASONS = ["Kapacita vyčerpána", "Soukromá akce", "Mimo otevírací dobu"];
 
 function ago(iso: string): string {
   const min = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -25,23 +24,6 @@ type Props = {
 export default function PendingPanel({ items, onClose, onPlace }: Props) {
   const router = useRouter();
   const [rejecting, setRejecting] = useState<ReservationDTO | null>(null);
-  const [reason, setReason] = useState(REASONS[0]);
-  const [custom, setCustom] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function reject() {
-    if (!rejecting) return;
-    const text = reason === "__custom" ? custom.trim() : reason;
-    if (!text) return setError("Napište důvod zamítnutí.");
-    setBusy(true);
-    setError(null);
-    const res = await rejectAction(rejecting.id, text);
-    setBusy(false);
-    if (!res.ok) return setError(res.error);
-    setRejecting(null);
-    router.refresh();
-  }
 
   return (
     <>
@@ -80,12 +62,7 @@ export default function PendingPanel({ items, onClose, onPlace }: Props) {
                     </button>
                     <button
                       className="btn btn--outline"
-                      onClick={() => {
-                        setRejecting(r);
-                        setReason(REASONS[0]);
-                        setCustom("");
-                        setError(null);
-                      }}
+                      onClick={() => setRejecting(r)}
                     >
                       Zamítnout
                     </button>
@@ -97,42 +74,16 @@ export default function PendingPanel({ items, onClose, onPlace }: Props) {
         )}
       </aside>
 
-      <Modal
-        open={rejecting !== null}
-        onClose={() => setRejecting(null)}
-        title={rejecting ? `Zamítnout – ${rejecting.guestName}` : ""}
-        size="sm"
-        busy={busy}
-        footer={
-          <>
-            <button className="btn btn--ghost btn--lg" onClick={() => setRejecting(null)} disabled={busy}>
-              Zpět
-            </button>
-            <button className="btn btn--danger btn--lg" disabled={busy} onClick={reject}>
-              {busy ? "Chvíli strpení…" : "Zamítnout rezervaci"}
-            </button>
-          </>
-        }
-      >
-        <fieldset className="stack radio-list">
-          <legend className="muted">Důvod zamítnutí (uloží se do historie)</legend>
-          {[...REASONS, "__custom"].map((v) => (
-            <label key={v} className="radio">
-              <input type="radio" name="pv-reason" checked={reason === v} onChange={() => setReason(v)} />
-              <span>{v === "__custom" ? "Vlastní důvod" : v}</span>
-            </label>
-          ))}
-          {reason === "__custom" && (
-            <textarea rows={3} value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={500} placeholder="Napište důvod" autoFocus />
-          )}
-          <p className="muted">E-mail hostovi se zatím neodesílá, kontaktujte ho telefonicky.</p>
-          {error && (
-            <p className="alert alert--error" role="alert">
-              {error}
-            </p>
-          )}
-        </fieldset>
-      </Modal>
+      {rejecting && (
+        <RejectDialog
+          r={rejecting}
+          onClose={() => setRejecting(null)}
+          onDone={() => {
+            setRejecting(null);
+            router.refresh();
+          }}
+        />
+      )}
     </>
   );
 }

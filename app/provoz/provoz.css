@@ -227,7 +227,7 @@ body.pv-resizing, body.pv-resizing * { cursor: ns-resize !important; user-select
 .pv-drawer__head h2 { font-family: var(--font-display); font-size: 26px; letter-spacing: -0.03em; }
 .pv-drawer__empty { padding: 24px 20px; color: var(--a-muted); }
 .pv-drawer__list { flex: 1; overflow: auto; display: grid; gap: 12px; align-content: start; padding: 4px 16px 20px; list-style: none; margin: 0; }
-.pv-req { display: grid; gap: 6px; padding: 14px 16px; background: var(--a-surface); border: 1px solid var(--a-line); border-left: 6px solid #d6b53a; border-radius: var(--a-radius-lg); }
+.pv-req { display: grid; gap: 6px; padding: 14px 16px; background: var(--a-surface); border: 1px solid var(--a-line); border-radius: var(--a-radius-lg); }
 .pv-req__top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .pv-req__top strong { font-family: var(--font-display); font-size: 20px; letter-spacing: -0.02em; }
 .pv-req__top span { font-weight: 600; color: var(--a-muted); }
@@ -345,3 +345,12 @@ body.pv-selecting, body.pv-selecting * { cursor: row-resize !important; user-sel
 .rd__btn:hover { background: rgba(41, 73, 53, 0.07); }
 .rd__btn--primary, .rd__btn--primary:hover { background: var(--a-green); }
 .rd__btn--danger:hover { background: var(--a-danger-bg); }
+
+/* ---------- zamítnutí žádosti (zpráva hostovi) ---------- */
+.rj { display: grid; gap: 14px; }
+.rj__what { font-weight: 700; }
+.rj__hint { font-size: 14px; color: var(--a-muted); line-height: 1.5; }
+.rj__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.rd__btn--reject { border-color: var(--a-danger); background: var(--a-danger); color: #fff; }
+.rd__btn--reject:hover { background: #74211b; border-color: #74211b; }
+.rd__btn:disabled { opacity: 0.5; cursor: not-allowed; }

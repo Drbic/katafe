@@ -3,10 +3,12 @@
 import { useActionState } from "react";
 import { loginAction } from "@/app/actions/auth";
 
-export default function LoginForm() {
+/** area = část webu, kam se přihlašuje ("admin" je jen pro správce, "provoz" pro tablet). */
+export default function LoginForm({ area = "admin" }: { area?: "admin" | "provoz" }) {
   const [state, action, pending] = useActionState(loginAction, undefined);
   return (
     <form action={action} className="stack" noValidate>
+      <input type="hidden" name="area" value={area} />
       <label className="field">
         <span>Uživatelské jméno</span>
         <input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" required autoFocus />

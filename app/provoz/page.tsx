@@ -8,7 +8,7 @@ import ProvozApp from "@/components/provoz/ProvozApp";
 export const dynamic = "force-dynamic";
 
 export default async function ProvozPage({ searchParams }: { searchParams: Promise<{ den?: string }> }) {
-  const user = await requireUser();
+  const user = await requireUser({ area: "provoz" });
   const { den } = await searchParams;
   const now = pragueNow();
   const date = den && isIsoDate(den) ? den : now.date;

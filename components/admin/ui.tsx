@@ -157,6 +157,8 @@ export function DatePicker({ value, onChange, marks, onMonthChange, label, min, 
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => startOfMonth(value ? isoToDate(value) : new Date()));
   const wrap = useRef<HTMLDivElement>(null);
+  /** Uvnitř okna (dialogu) se kalendář umístí přes obrazovku, aby ho okno neořízlo. */
+  const [popStyle, setPopStyle] = useState<React.CSSProperties | undefined>(undefined);
 
   const notify = useCallback(
     (m: Date) => {
@@ -188,6 +190,20 @@ export function DatePicker({ value, onChange, marks, onMonthChange, label, min, 
       const m = startOfMonth(value ? isoToDate(value) : new Date());
       setMonth(m);
       notify(m);
+      const el = wrap.current;
+      if (el?.closest("dialog")) {
+        const btn = el.getBoundingClientRect();
+        const width = 330;
+        const height = 400;
+        const left = Math.max(8, Math.min(align === "right" ? btn.right - width : btn.left, window.innerWidth - width - 8));
+        const below = window.innerHeight - btn.bottom;
+        // pod polem, když se tam vejde; jinak nad ním
+        setPopStyle(
+          below >= height || below >= btn.top
+            ? { position: "fixed", left, right: "auto", top: btn.bottom + 6 }
+            : { position: "fixed", left, right: "auto", top: "auto", bottom: window.innerHeight - btn.top + 6 },
+        );
+      } else setPopStyle(undefined);
     }
     setOpen((v) => !v);
   }
@@ -208,7 +224,7 @@ export function DatePicker({ value, onChange, marks, onMonthChange, label, min, 
         <span>{value ? formatDateCz(value) : placeholder ?? "Vyberte datum"}</span>
       </button>
       {open && (
-        <div className={`dp__pop dp__pop--${align}`} role="dialog" aria-label="Kalendář">
+        <div className={`dp__pop dp__pop--${align}`} style={popStyle} role="dialog" aria-label="Kalendář">
           <div className="dp__nav">
             <button type="button" className="btn btn--ghost btn--icon" onClick={() => go(-1)} aria-label="Předchozí měsíc">
               ‹

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { bookableStarts, closureFor, getClosures, getExceptions, getWeeklyHours, resolveDay, PUBLIC_DAYS } from "@/lib/data/hours";
+import { blockEndFor, bookableStarts, closureFor, getClosures, getExceptions, getWeeklyHours, resolveDay, PUBLIC_DAYS } from "@/lib/data/hours";
 import { countOpenByPhone, createWebReservation } from "@/lib/data/reservations";
 import { isPreviewPassword, PREVIEW_COOKIE, siteLocked } from "@/lib/site-lock";
 import { addDays, hhmm, isIsoDate, parseHM, pragueNow } from "@/lib/time";
@@ -16,6 +16,8 @@ export type WebBookingInput = {
   phone: string;
   email: string;
   note: string;
+  /** Jak dlouho se host zdrží (minuty). U brunche se ignoruje – brunch je vždy na 1 hodinu. */
+  stayMin?: number;
   /** Návnada pro roboty – skutečný host ji nevyplní. */
   website?: string;
 };
@@ -25,6 +27,11 @@ export type WebBookingResult = { ok: true } | { ok: false; error: string };
 const LEAD_MINUTES = 85; // veřejný formulář nabízí časy od +90 min; tolerance na rozdíl hodin
 const MAX_GUESTS = 8;
 const MAX_OPEN_PER_PHONE = 3;
+/** Brunch (začátek do 13:00) je pevně na hodinu; později si host vybírá délku. */
+const BRUNCH_UNTIL = 13 * 60;
+/** 1, 2, 3 hodiny, nebo "Více" = 5 hodin (vždy nejdéle do zavírací doby; zbytek si obsluha domluví). */
+const STAY_MORE = 300;
+const STAY_OPTIONS = [60, 120, 180, STAY_MORE];
 
 /** Žádost z veřejného webu: vždy vzniká jako "čeká na schválení", stůl přiřazuje obsluha. */
 export async function submitWebReservation(input: WebBookingInput): Promise<WebBookingResult> {
@@ -65,7 +72,7 @@ export async function submitWebReservation(input: WebBookingInput): Promise<WebB
       getClosures([input.date]),
     ]);
     const day = resolveDay(input.date, weekly, exceptions);
-    if (day.closed) return { ok: false, error: "V tento den máme zavřeno." };
+    if (day.closed) return { ok: false, error: day.note ? `V tento den máme zavřeno (${day.note}).` : "V tento den máme zavřeno." };
     if (!bookableStarts(day).includes(start)) {
       return { ok: false, error: `V ${hhmm(start)} se online rezervovat nedá. Vyberte prosím jiný čas.` };
     }
@@ -76,7 +83,14 @@ export async function submitWebReservation(input: WebBookingInput): Promise<WebB
       return { ok: false, error: "Na toto číslo už máme několik rezervací. Zavolejte nám prosím." };
     }
 
-    const durationMin = start < 13 * 60 ? 60 : 90;
+    // Brunch je vždy na hodinu. Jinak délka podle hosta, ale nejdéle do zavírací doby.
+    let durationMin = 60;
+    if (start >= BRUNCH_UNTIL) {
+      const stay = Number(input.stayMin);
+      if (!STAY_OPTIONS.includes(stay)) return { ok: false, error: "Vyberte prosím, jak dlouho se zdržíte." };
+      const close = blockEndFor(day, start) ?? start + stay;
+      durationMin = Math.max(60, Math.min(stay, close - start));
+    }
     const result = await createWebReservation({
       guestName: name,
       phone,
@@ -85,10 +99,17 @@ export async function submitWebReservation(input: WebBookingInput): Promise<WebB
       date: input.date,
       startMin: start,
       durationMin,
-      guestNote: [input.guestsPlus ? "Skupina 8 a více osob." : "", note].filter(Boolean).join(" "),
+      guestNote: [
+        input.guestsPlus ? "Skupina 8 a více osob." : "",
+        Number(input.stayMin) === STAY_MORE && start >= BRUNCH_UNTIL ? "Chce zůstat déle než 3 hodiny." : "",
+        note,
+      ]
+        .filter(Boolean)
+        .join(" "),
     });
     if (!result.ok) return { ok: false, error: result.error };
     revalidatePath("/admin", "layout");
+    revalidatePath("/provoz", "layout");
     return { ok: true };
   } catch (err) {
     console.error("[web-booking]", err);

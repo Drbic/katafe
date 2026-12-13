@@ -7,14 +7,15 @@ const SESSION_COOKIE = "katafe_admin_session";
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isProvoz = pathname === "/provoz" || pathname.startsWith("/provoz/");
   const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
-  if (!isAdmin) return publicSite(request);
+  if (!isAdmin && !isProvoz) return publicSite(request);
 
-  const isLogin = pathname === "/admin/login";
+  const isLogin = pathname === "/admin/login" || pathname === "/provoz/login";
   const hasCookie = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
 
   if (!hasCookie && !isLogin) {
-    return NextResponse.redirect(new URL("/admin/login", request.url));
+    return NextResponse.redirect(new URL(isProvoz ? "/provoz/login" : "/admin/login", request.url));
   }
   const response = NextResponse.next();
   response.headers.set("X-Robots-Tag", "noindex, nofollow");

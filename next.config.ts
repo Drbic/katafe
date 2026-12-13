@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  async redirects() {
-    // Krátká adresa pro záložku na tabletu.
-    return [{ source: "/provoz", destination: "/admin/provoz", permanent: false }];
+  experimental: {
+    // obrázky k oznámením se posílají přes Server Action (v prohlížeči se nejdřív zmenší)
+    serverActions: { bodySizeLimit: "2mb" },
   },
 };
 

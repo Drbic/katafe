@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PublicAnnouncement } from "@/lib/data/hours";
 
-/** Oznámení z administrace: lišta nahoře a/nebo vyskakovací okno. Po konci platnosti zmizí samo. */
+/** Oznámení z administrace: vyskakovací okno (případně s obrázkem). Po konci platnosti zmizí samo. */
 export default function Announcements({ items }: { items: PublicAnnouncement[] }) {
   const [now, setNow] = useState<number | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -25,51 +25,46 @@ export default function Announcements({ items }: { items: PublicAnnouncement[] }
     };
   }, []);
 
-  const live = items.filter((a) => now === null || new Date(a.validTo).getTime() > now);
-  const banners = live.filter((a) => a.displayType === "banner");
-  const modal = live.find((a) => a.displayType === "modal" && !dismissed.includes(a.id));
+  // Víc oznámení se ukazuje po jednom; po zavření přijde další.
+  const current = now === null ? undefined : items.find((a) => new Date(a.validTo).getTime() > now && !dismissed.includes(a.id));
 
   useEffect(() => {
     const el = dialog.current;
-    if (modal && el && !el.open && now !== null) el.showModal();
-  }, [modal, now]);
+    if (current && el && !el.open) el.showModal();
+  }, [current]);
 
   function dismiss(id: string) {
-    const next = [...dismissed, id];
-    setDismissed(next);
-    try {
-      sessionStorage.setItem("katafe-dismissed", JSON.stringify(next));
-    } catch {
-      /* ignorováno */
-    }
-    dialog.current?.close();
+    setDismissed((cur) => {
+      if (cur.includes(id)) return cur;
+      const next = [...cur, id];
+      try {
+        sessionStorage.setItem("katafe-dismissed", JSON.stringify(next));
+      } catch {
+        /* ignorováno */
+      }
+      return next;
+    });
   }
 
+  if (!current) return null;
   return (
-    <>
-      {banners.length > 0 && (
-        <div className="notice" role="region" aria-label="Oznámení">
-          {banners.map((a) => (
-            <p key={a.id} className="notice__item">
-              <strong>{a.title}</strong>
-              {a.body ? <span> {a.body}</span> : null}
-            </p>
-          ))}
+    // key: každé oznámení má vlastní okno, aby zavření jednoho nezavřelo i další
+    <dialog key={current.id} ref={dialog} className="notice-modal" aria-labelledby="notice-title" onClose={() => dismiss(current.id)} onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}>
+      <div className="notice-modal__panel">
+        {current.imageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="notice-modal__image" src={current.imageUrl} alt="" />
+        )}
+        <div className="notice-modal__head">
+          <h2 id="notice-title" className="notice-modal__title">
+            {current.title}
+          </h2>
+          <button type="button" className="notice-modal__close" onClick={() => dismiss(current.id)} aria-label="Zavřít oznámení">
+            ✕
+          </button>
         </div>
-      )}
-      {modal && (
-        <dialog ref={dialog} className="notice-modal" aria-labelledby="notice-title" onClose={() => dismiss(modal.id)}>
-          <div className="notice-modal__panel">
-            <h2 id="notice-title" className="notice-modal__title">
-              {modal.title}
-            </h2>
-            {modal.body && <p>{modal.body}</p>}
-            <button type="button" className="btn-cta" onClick={() => dismiss(modal.id)}>
-              Rozumím
-            </button>
-          </div>
-        </dialog>
-      )}
-    </>
+        {current.body && <p>{current.body}</p>}
+      </div>
+    </dialog>
   );
 }

@@ -234,7 +234,7 @@ export default function ProvozApp({ user, date, today, nowMin, generatedAt, floo
     }
   }
 
-  const goToDay = (d: string) => router.push(d === today ? "/admin/provoz" : `/admin/provoz?den=${d}`);
+  const goToDay = (d: string) => router.push(d === today ? "/provoz" : `/provoz?den=${d}`);
 
   // ---------- výběr stolu v kalendáři: schvalování žádosti, nová rezervace ----------
   function resetPicks() {
@@ -843,6 +843,7 @@ export default function ProvozApp({ user, date, today, nowMin, generatedAt, floo
                   <small>{admin ? "Správce" : "Obsluha"}</small>
                 </p>
                 <form action={logoutAction}>
+                  <input type="hidden" name="area" value="provoz" />
                   <button type="submit" role="menuitem">
                     Odhlásit se
                   </button>
@@ -854,7 +855,7 @@ export default function ProvozApp({ user, date, today, nowMin, generatedAt, floo
 
         <section className="pv-card" aria-label="Kalendář stolů">
           <div className="pv-bar">
-            <DaySwitcher date={date} today={today} basePath="/admin/provoz">
+            <DaySwitcher date={date} today={today} basePath="/provoz">
               <div className="pv-search">
                 <SearchIcon />
                 <input
@@ -934,9 +935,6 @@ export default function ProvozApp({ user, date, today, nowMin, generatedAt, floo
                     Upravit údaje
                   </button>
                 )}
-                <button className={`btn ${extra ? "btn--primary" : "btn--outline"}`} onClick={() => setExtra((v) => !v)} aria-pressed={extra}>
-                  {extra ? "✓ Přídavný stůl" : "+ Přídavný stůl"}
-                </button>
                 <button className="btn btn--ghost" onClick={stopSelecting} disabled={busy}>
                   Zrušit
                 </button>
